@@ -1,6 +1,15 @@
 name: Build Graphite screenshot artifacts
 on:
   workflow_dispatch:
+    inputs:
+      fix:
+        description: Fix to build
+        type: choice
+        default: both
+        options:
+          - both
+          - svg-mask
+          - boolean-pivot
 permissions:
   contents: read
 jobs:
@@ -10,11 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: svg-mask
-            commit: 4d41b1081862d763d16a371404b879e820550a92
-          - name: boolean-pivot
-            commit: 8f3500803719b1c78c94c446fbe723464ec99162
+        name: ${{ fromJSON(inputs.fix == 'svg-mask' && '["svg-mask"]' || inputs.fix == 'boolean-pivot' && '["boolean-pivot"]' || '["svg-mask","boolean-pivot"]') }}
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
@@ -32,7 +37,7 @@ jobs:
       - name: 📥 Clone repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ matrix.commit }}
+          ref: ${{ matrix.name == 'svg-mask' && 'fix-svg-mask-import' || 'fix-boolean-operation-pivot' }}
           persist-credentials: false
 
       - name: 🟢 Install Node.js
@@ -97,3 +102,31 @@ jobs:
           path: frontend/dist
           if-no-files-found: error
           retention-days: 1
+
+  svg-mask-tests:
+    if: ${{ inputs.fix != 'boolean-pivot' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      WGPU_BACKEND: vulkan
+    steps:
+      - name: Check out the SVG mask fix
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: fix-svg-mask-import
+          persist-credentials: false
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
+          components: rustfmt
+          cache: false
+          rustflags: ""
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Install software Vulkan
+        run: sudo apt-get update && sudo apt-get install --yes mesa-vulkan-drivers
+      - name: Run the editable SVG mask tests
+        run: cargo test --locked --package graphite-editor --lib editable_svg_import
