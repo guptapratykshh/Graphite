@@ -282,8 +282,20 @@ pub fn get_origin(layer: LayerNodeIdentifier, network_interface: &NodeNetworkInt
 }
 
 pub fn get_viewport_origin(layer: LayerNodeIdentifier, network_interface: &NodeNetworkInterface) -> DVec2 {
+	let metadata = network_interface.document_metadata();
+	let boolean_operation = DefinitionIdentifier::ProtoNode(graphene_std::path_bool_nodes::boolean_operation::IDENTIFIER);
+	if NodeGraphLayer::new(layer, network_interface).upstream_visible_node_id_from_name_in_layer(&boolean_operation).is_some()
+		&& let Some(vector) = metadata.layer_vector_data.get(&layer)
+		&& let Some(paths) = graphene_std::vector::paths_from_item_attributes(vector.as_ref())
+		&& let Some([min, max]) = vector.element().bounding_box(paths)
+	{
+		// Boolean operations bake their operand transforms into the result's geometry.
+		// Use the result's own bounds, without including its operand layers.
+		return metadata.transform_to_viewport(layer).transform_point2(min.midpoint(max));
+	}
+
 	let origin = get_origin(layer, network_interface).unwrap_or_default();
-	network_interface.document_metadata().downstream_transform_to_viewport(layer).transform_point2(origin)
+	metadata.downstream_transform_to_viewport(layer).transform_point2(origin)
 }
 
 pub fn get_viewport_center(layer: LayerNodeIdentifier, network_interface: &NodeNetworkInterface) -> DVec2 {

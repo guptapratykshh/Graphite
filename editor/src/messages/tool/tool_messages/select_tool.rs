@@ -2497,9 +2497,10 @@ pub fn filter_nested_selection(metadata: &DocumentMetadata, new_selected: &HashS
 
 #[cfg(test)]
 mod test_select_tool {
-	use super::SelectOptionsUpdate;
+	use super::{BooleanOperation, GroupFolderType, PivotGizmoType, SelectOptionsUpdate};
 	use crate::messages::portfolio::document::overlays::utility_types::OverlayContext;
 	use crate::messages::portfolio::document::utility_types::misc::{GridSnapping, GridType};
+	use crate::messages::tool::common_functionality::graph_modification_utils::get_viewport_origin;
 	use crate::messages::tool::common_functionality::snap_session::{SnapSession, WAKE_DWELL_ON_APPROACH};
 	use crate::test_utils::test_prelude::*;
 	use snapping::{Awake, Engagement, Highlight, Kind};
@@ -3188,6 +3189,41 @@ mod test_select_tool {
 		turn_a_quarter_about(&mut editor, middle).await;
 
 		assert_bounds(&editor, layer, turned_bounds([from, to], middle, FRAC_PI_2));
+	}
+
+	#[tokio::test]
+	async fn an_intersection_scales_about_the_center_of_the_result_in_origin_mode() {
+		let mut editor = EditorTestUtils::create();
+		editor.new_document().await;
+		let first = draw_rectangle(&mut editor, DVec2::new(300., 300.), DVec2::new(420., 380.)).await;
+		let second = draw_rectangle(&mut editor, DVec2::new(380., 340.), DVec2::new(510., 450.)).await;
+		editor
+			.handle_message(NodeGraphMessage::SelectedNodesSet {
+				nodes: vec![first.to_node(), second.to_node()],
+			})
+			.await;
+		editor
+			.handle_message(DocumentMessage::GroupSelectedLayers {
+				group_folder_type: GroupFolderType::BooleanOperation(BooleanOperation::Intersect),
+			})
+			.await;
+		let result = editor.get_selected_layer().await.expect("the intersection should be selected");
+		turn_on_the_pivot(&mut editor).await;
+		editor
+			.handle_message(SelectToolMessage::SelectOptions {
+				options: SelectOptionsUpdate::PivotGizmoType(PivotGizmoType::Average),
+			})
+			.await;
+
+		let intersection_center = DVec2::new(400., 360.);
+		let origin = |editor: &EditorTestUtils| get_viewport_origin(result, &editor.active_document().network_interface);
+		assert!(origin(&editor).distance(intersection_center) < 1e-6);
+
+		editor.move_mouse(480., 450., ModifierKeys::empty(), MouseKeys::empty()).await;
+		editor.handle_message(TransformLayerMessage::BeginScale).await;
+		editor.handle_message(TransformLayerMessage::TypeDigit { digit: 2 }).await;
+		editor.handle_message(TransformLayerMessage::ApplyTransformOperation { final_transform: true }).await;
+		assert!(origin(&editor).distance(intersection_center) < 1e-6, "scaling should keep the intersection's center in place");
 	}
 
 	#[tokio::test]
